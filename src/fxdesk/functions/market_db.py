@@ -134,7 +134,10 @@ events = Table(
     Column("name", String, nullable=False),  # e.g. FOMC rate decision
     Column("category", String, nullable=False),  # FOMC, CPI, PAYROLLS, EARNINGS, OTHER
     Column("importance", Integer),  # 1 low to 3 high
-    Column("source", String, nullable=False),
+    Column("source", String, nullable=False),  # FED, FRED, FAIRECONOMY
+    Column("forecast", String),  # consensus, as the source writes it ("0.3%"), where it has one
+    Column("previous", String),
+    Column("updated_at", DateTime),
     UniqueConstraint("event_date", "name"),
 )
 
@@ -154,7 +157,21 @@ def make_engine(db_path: Path) -> Engine:
         cursor.close()
 
     metadata.create_all(engine)  # adds missing tables, never alters or drops existing ones
+    _add_missing_columns(engine)
     return engine
+
+
+def _add_missing_columns(engine: Engine) -> None:
+    """Adds columns defined here but missing from an older file (create_all doesn't). Only nullable columns are ever
+    added this way, so existing rows stay valid; nothing is renamed or dropped."""
+    inspector = inspect(engine)
+    with engine.begin() as connection:
+        for table in metadata.sorted_tables:
+            existing = {column["name"] for column in inspector.get_columns(table.name)}
+            for column in table.columns:
+                if column.name not in existing and column.nullable:
+                    column_type = column.type.compile(dialect=engine.dialect)
+                    connection.exec_driver_sql(f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {column_type}')
 
 
 def utc_now() -> datetime:
@@ -213,9 +230,15 @@ def save_option_quotes(connection: Connection, rows: list[dict]) -> int:
 
 
 def save_events(connection: Connection, rows: list[dict]) -> int:
-    for batch in _batches(rows):
-        connection.execute(sqlite_insert(events).values(batch).on_conflict_do_nothing())
-    return len(rows)
+    """Insert or update by (event_date, name): a later pull wins, so times and consensus figures stay current."""
+    if not rows:
+        return 0
+    stamped_rows = [{"forecast": None, "previous": None, **row, "updated_at": utc_now()} for row in rows]
+    for batch in _batches(stamped_rows):
+        statement = sqlite_insert(events).values(batch)
+        statement = statement.on_conflict_do_update(index_elements=["event_date", "name"], set_={name: statement.excluded[name] for name in batch[0] if name not in {"event_date", "name"}})
+        connection.execute(statement)
+    return len(stamped_rows)
 
 
 # --- reads -------------------------------------------------------------

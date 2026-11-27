@@ -23,6 +23,7 @@ from fxdesk.functions.cboe import VIX_HISTORY_URL, fetch_vix_history_csv, vix_da
 from fxdesk.functions.check_runner import run_demo_check
 from fxdesk.functions.client import IGApiError, IGClient, IGRateLimitError
 from fxdesk.functions.config import UNIVERSE, US500, Settings
+from fxdesk.functions.economic_calendar import collect_calendar
 from fxdesk.functions.free_series import FREE_SERIES, collect_series
 from fxdesk.functions.models import PriceHistory, SentimentReading
 from fxdesk.functions.option_chain import quote_rows_from_search, strikes_around
@@ -59,6 +60,7 @@ class DailyCollection:
             self._part("Cboe VIX", self.collect_vix, needs_ig=False)
             for series in FREE_SERIES:
                 self._part(series.instrument, lambda connection, series=series: f"{collect_series(connection, series, self.run_id)} days", needs_ig=False)
+            self._part("economic calendar", lambda connection: ", ".join(f"{source} {count}" for source, count in collect_calendar(connection, self.run_id).items()), needs_ig=False)
             status = "ok" if not self.problems else "partial" if self.parts_done else "failed"
         finally:
             with self.engine.begin() as connection:

@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     # SQLite files live here: the repo's data/ folder locally, the volume's mount path on Railway (DATA_DIR)
     data_dir: Path = REPO_DATA_DIR
 
+    # FRED (free key, fred.stlouisfed.org): release dates for the economic calendar
+    fred_api_key: SecretStr = SecretStr("")
+
     # Pushover
     pushover_app_token: SecretStr = SecretStr("")
     pushover_user_key: SecretStr = SecretStr("")

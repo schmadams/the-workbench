@@ -66,6 +66,7 @@ def engine(tmp_path):
 def no_free_series_downloads(monkeypatch):
     # the Cboe and FRED extras are tested in test_panel_backfill; here they just succeed without the network
     monkeypatch.setattr(collector, "collect_series", lambda connection, series, run_id: 0)
+    monkeypatch.setattr(collector, "collect_calendar", lambda connection, run_id: {"FED": 0})
 
 
 def mock_ig(options_status=200):

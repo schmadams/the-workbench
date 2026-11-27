@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 
 import httpx
 import pytest
@@ -58,6 +59,35 @@ def test_expired_session_logs_in_again_once(settings):
     assert make_client(settings).search_markets("EUR/USD") == []
     assert login_route.call_count == 2
     assert markets_route.calls[1].request.headers["CST"] == "cst-2"
+
+
+@respx.mock
+def test_price_history_sends_ig_params(settings):
+    respx.post(f"{BASE_URL}/session").mock(return_value=login_response("SPREADBET1", "1"))
+    prices_route = respx.get(f"{BASE_URL}/prices/IX.D.SPTRD.DAILY.IP").mock(return_value=httpx.Response(200, json={"prices": [], "metadata": {"allowance": {"remainingAllowance": 10000}}}))
+
+    history = make_client(settings).get_price_history("IX.D.SPTRD.DAILY.IP", "DAY", datetime(2026, 10, 1), datetime(2026, 10, 29, 12, 30))
+
+    request = prices_route.calls[0].request
+    assert request.headers["Version"] == "3"
+    assert request.url.params["resolution"] == "DAY"
+    assert request.url.params["from"] == "2026-10-01T00:00:00"
+    assert request.url.params["to"] == "2026-10-29T12:30:00"
+    assert request.url.params["pageSize"] == "0"
+    assert history.remaining_allowance == 10000
+
+
+@respx.mock
+def test_positions_and_sentiment(settings):
+    respx.post(f"{BASE_URL}/session").mock(return_value=login_response("SPREADBET1", "1"))
+    positions_payload = {"positions": [{"position": {"dealId": "D1", "direction": "BUY", "size": 1, "level": 6000}, "market": {"epic": "IX.D.SPTRD.DAILY.IP", "bid": 6005, "offer": 6005.4}}]}
+    respx.get(f"{BASE_URL}/positions").mock(return_value=httpx.Response(200, json=positions_payload))
+    respx.get(f"{BASE_URL}/clientsentiment/US500").mock(return_value=httpx.Response(200, json={"marketId": "US500", "longPositionPercentage": 55, "shortPositionPercentage": 45}))
+
+    client = make_client(settings)
+    positions = client.get_positions()
+    assert positions[0].unrealised_pnl == 5
+    assert client.get_client_sentiment("US500").long_percent == 55
 
 
 def test_limiter_waits_when_window_is_full():

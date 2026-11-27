@@ -1,71 +1,78 @@
-"""Step 3 check: confirm the universe epics and look for FX options on the API.
+"""Phase 2 check: confirm the US 500 and VIX epics, their dealing rules, and client sentiment.
 
-Read-only, about 15 requests, paced by the client's rate limiter. Run from the repo root:
+Read-only, about 8 requests. Run from the repo root, ideally during US trading hours (weekend quotes are indicative):
 
     uv run python -m fxdesk.functions.check_markets
 """
 
 from collections import Counter
 
+from fxdesk.functions.check_runner import is_not_found, run_demo_check
 from fxdesk.functions.client import IGApiError, IGClient, IGRateLimitError
-from fxdesk.functions.config import UNIVERSE, Settings
+from fxdesk.functions.config import UNIVERSE, Market
 
 
-def describe_configured_epic(client: IGClient, epic: str) -> None:
+def describe_configured_epic(client: IGClient, market: Market) -> str | None:
+    """Prints the market's details and dealing rules; returns its marketId (for sentiment) if the epic exists."""
     try:
-        market = client.get_market(epic)
+        details = client.get_market(market.epic)
     except IGRateLimitError:
         raise
     except IGApiError as error:
-        label = "NOT FOUND" if error.status_code == 404 or "not-found" in error.error_code else "ERROR"
-        print(f"    configured epic {epic}: {label} ({error.error_code})")
-        return
+        label = "NOT FOUND" if is_not_found(error) else "ERROR"
+        print(f"    configured epic {market.epic}: {label} ({error.error_code})")
+        return None
 
-    instrument = market["instrument"]
-    dealing_rules = market["dealingRules"]
-    snapshot = market["snapshot"]
+    instrument = details["instrument"]
+    dealing_rules = details["dealingRules"]
+    snapshot = details["snapshot"]
     min_stop = dealing_rules["minNormalStopOrLimitDistance"]
-    print(f"    configured epic {epic}: OK")
-    print(f"      name={instrument['name']}  type={instrument['type']}  expiry={instrument['expiry']}  status={snapshot['marketStatus']}")
-    print(f"      bid={snapshot.get('bid')}  offer={snapshot.get('offer')}  min_size={dealing_rules['minDealSize']['value']}  min_stop={min_stop['value']} {min_stop['unit']}")
+    min_guaranteed_stop = dealing_rules.get("minControlledRiskStopDistance") or {}
+    print(f"    configured epic {market.epic}: OK")
+    print(f"      name={instrument['name']}  marketId={instrument.get('marketId')}  type={instrument['type']}  expiry={instrument['expiry']}")
+    print(f"      status={snapshot['marketStatus']}  bid={snapshot.get('bid')}  offer={snapshot.get('offer')}  spread={_spread(snapshot)}")
+    print(f"      min_size={dealing_rules['minDealSize']['value']} {dealing_rules['minDealSize']['unit']}  min_stop={min_stop['value']} {min_stop['unit']}  min_guaranteed_stop={min_guaranteed_stop.get('value')} {min_guaranteed_stop.get('unit', '')}")
+    # read-only signs the market can be dealt through the API (the real proof is a demo order, in phase 5)
+    print(f"      marketOrderPreference={dealing_rules.get('marketOrderPreference')}  trailingStops={dealing_rules.get('trailingStopsPreference')}  forceOpenAllowed={instrument.get('forceOpenAllowed')}  stopsLimitsAllowed={instrument.get('stopsLimitsAllowed')}")
+    print(f"      valueOfOnePip={instrument.get('valueOfOnePip')}  onePipMeans={instrument.get('onePipMeans')}  marginFactor={instrument.get('marginFactor')} {instrument.get('marginFactorUnit', '')}")
+    return instrument.get("marketId")
+
+
+def _spread(snapshot: dict) -> float | None:
+    if snapshot.get("bid") is None or snapshot.get("offer") is None:
+        return None
+    return round(snapshot["offer"] - snapshot["bid"], 4)
+
+
+def list_search_results(client: IGClient, market: Market) -> None:
+    results = client.search_markets(market.search_term)
+    type_counts = Counter(result.get("instrumentType", "?") for result in results)
+    print(f"    search '{market.search_term}': {len(results)} results by type {dict(type_counts)}")
+    for result in results[:15]:
+        marker = "<- configured" if result["epic"] == market.epic else ""
+        print(f"      {result['epic']:<32} {result.get('expiry', ''):<10} {result.get('instrumentType', ''):<14} {result.get('instrumentName', '')} {marker}")
+
+
+def show_sentiment(client: IGClient, market_id: str) -> None:
+    try:
+        reading = client.get_client_sentiment(market_id)
+    except IGRateLimitError:
+        raise
+    except IGApiError as error:
+        print(f"    client sentiment for {market_id}: unavailable ({error.error_code})")
+        return
+    print(f"    client sentiment for {reading.market_id}: {reading.long_percent:.0f}% long / {reading.short_percent:.0f}% short")
 
 
 def run_checks(client: IGClient) -> None:
-    option_markets = []
-    for instrument in UNIVERSE:
-        readable_pair = f"{instrument.pair[:3]}/{instrument.pair[3:]}"
-        print(instrument.pair)
-        describe_configured_epic(client, instrument.spot_epic)
-
-        markets = client.search_markets(readable_pair)
-        type_counts = Counter(market.get("instrumentType", "?") for market in markets)
-        print(f"    search '{readable_pair}': {len(markets)} results by type {dict(type_counts)}\n")
-        option_markets += [market for market in markets if "OPT" in market.get("instrumentType", "")]
-
-    # options may not show under the pair name, so also try a direct search
-    for search_term in ("FX options", "EUR/USD option"):
-        option_markets += [market for market in client.search_markets(search_term) if "OPT" in market.get("instrumentType", "")]
-
-    unique_options = {market["epic"]: market for market in option_markets}
-    print(f"Option markets found via API: {len(unique_options)}")
-    for market in list(unique_options.values())[:20]:
-        print(f"    {market['epic']:<40} {market.get('expiry', ''):<10} {market.get('instrumentType', ''):<16} {market.get('instrumentName', '')}")
-
-
-def main() -> None:
-    settings = Settings()
-    if settings.ig_environment != "DEMO":
-        raise SystemExit("Set IG_ENVIRONMENT=DEMO in ~/.env for this check")
-
-    client = IGClient(settings)
-    try:
-        client.login()
-        print(f"Active account: {client.current_account_id}\n")
-        run_checks(client)
-    except IGRateLimitError as error:
-        # stop rather than keep hitting IG, which only extends the lockout
-        raise SystemExit(f"\nIG rate limit hit ({error.error_code}). Wait 10-15 minutes, then run again once.")
+    for market in UNIVERSE:
+        print(f"{market.name} ({'traded' if market.tradable else 'data only'})")
+        market_id = describe_configured_epic(client, market)
+        list_search_results(client, market)
+        if market_id:
+            show_sentiment(client, market_id)
+        print()
 
 
 if __name__ == "__main__":
-    main()
+    run_demo_check(run_checks)

@@ -1,7 +1,7 @@
 [project]
 name = "fxdesk"
 version = "0.1.0"
-description = "LLM-led FX spot and options book on IG spread betting"
+description = "Claude-led US 500 spread bet book on IG"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -9,6 +9,7 @@ dependencies = [
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
     "sqlalchemy>=2.0",
+    "truststore>=0.10",
 ]
 
 [dependency-groups]
@@ -25,4 +26,4 @@ build-backend = "hatchling.build"
 packages = ["src/fxdesk"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["src/fxdesk/tests"]

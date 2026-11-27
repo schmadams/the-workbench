@@ -78,21 +78,20 @@ class Settings(BaseSettings):
 
 
 @dataclass(frozen=True)
-class Instrument:
-    pair: str
-    spot_epic: str
+class Market:
+    name: str
+    epic: str
+    search_term: str  # what check_markets searches IG for to confirm the epic
+    tradable: bool  # False: read for data only, never dealt
     expiry: str = "DFB"  # daily funded bet
     currency_code: str = "GBP"
 
 
-# Epics follow IG's usual spread bet pattern; confirmed against demo in step 3
-UNIVERSE: tuple[Instrument, ...] = (
-    Instrument("EURUSD", "CS.D.EURUSD.TODAY.IP"),
-    Instrument("GBPUSD", "CS.D.GBPUSD.TODAY.IP"),
-    Instrument("USDJPY", "CS.D.USDJPY.TODAY.IP"),
-    Instrument("AUDUSD", "CS.D.AUDUSD.TODAY.IP"),
-    Instrument("USDCAD", "CS.D.USDCAD.TODAY.IP"),
-    Instrument("USDCHF", "CS.D.USDCHF.TODAY.IP"),
-)
+# Both confirmed on demo 27 Nov 2026 (check_markets). US 500: min £0.04/pt, min stop 1 pt, 0.5-0.7 pt spread.
+# VIX: the market exists, but demo returns no quotes and refuses its price history (unauthorised.access.to.equity.exception)
+US500 = Market("US 500", "IX.D.SPTRD.DAILY.IP", search_term="US 500", tradable=True)
+VIX = Market("Volatility Index", "CC.D.VIX.USS.IP", search_term="Volatility Index", tradable=False)
 
-INSTRUMENTS_BY_EPIC = {instrument.spot_epic: instrument for instrument in UNIVERSE}
+UNIVERSE: tuple[Market, ...] = (US500, VIX)
+
+MARKETS_BY_EPIC = {market.epic: market for market in UNIVERSE}

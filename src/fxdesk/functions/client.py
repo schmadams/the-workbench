@@ -5,10 +5,17 @@ than the one-minute v3 tokens. IG can hand out new tokens on any response
 (an account switch always does), so tokens are refreshed from every reply.
 """
 
+import ssl
+from datetime import datetime
+
 import httpx
+import truststore
 
 from fxdesk.functions.config import Settings
+from fxdesk.functions.models import Position, PriceHistory, SentimentReading
 from fxdesk.functions.rate_limit import IGRateLimits
+
+IG_TIME_FORMAT = "%Y-%m-%dT%H:%M:%S"
 
 RATE_LIMIT_ERROR_CODES = {
     "error.public-api.exceeded-api-key-allowance",
@@ -33,7 +40,8 @@ class IGRateLimitError(IGApiError):
 class IGClient:
     def __init__(self, settings: Settings, http_client: httpx.Client | None = None, rate_limits: IGRateLimits | None = None):
         self.settings = settings
-        self.http = http_client or httpx.Client(base_url=settings.ig_base_url, timeout=30.0)
+        # verify against the operating system's certificate store, so local antivirus TLS scanning (Norton) is trusted
+        self.http = http_client or httpx.Client(base_url=settings.ig_base_url, timeout=30.0, verify=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
         self.rate_limits = rate_limits or IGRateLimits()
         self.session_headers: dict[str, str] = {}
         self.current_account_id: str | None = None
@@ -77,6 +85,25 @@ class IGClient:
     def get_market(self, epic: str) -> dict:
         # instrument details, dealing rules (min size, stop distances) and a price snapshot
         return self._request("GET", f"/markets/{epic}", version="3")
+
+    def get_market_navigation(self, node_id: str) -> dict:
+        # one branch of IG's market tree: child nodes and the markets on it
+        return self._request("GET", f"/marketnavigation/{node_id}", version="1")
+
+    def get_positions(self) -> list[Position]:
+        payload = self._request("GET", "/positions", version="2")
+        return [Position.from_ig(item) for item in payload.get("positions", [])]
+
+    def get_price_history(self, epic: str, resolution: str, start: datetime, end: datetime) -> PriceHistory:
+        # counts against IG's weekly historical-data allowance (about 10,000 points), one point per bar
+        params = {"resolution": resolution, "from": start.strftime(IG_TIME_FORMAT), "to": end.strftime(IG_TIME_FORMAT), "pageSize": 0}
+        payload = self._request("GET", f"/prices/{epic}", version="3", params=params)
+        return PriceHistory.from_ig(epic, resolution, payload)
+
+    def get_client_sentiment(self, market_id: str) -> SentimentReading:
+        # market_id is the instrument's marketId from get_market (not the epic)
+        payload = self._request("GET", f"/clientsentiment/{market_id}", version="1")
+        return SentimentReading.from_ig(payload)
 
     # --- plumbing ------------------------------------------------------
 

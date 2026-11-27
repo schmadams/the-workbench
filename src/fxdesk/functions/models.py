@@ -61,6 +61,7 @@ class Position:
 @dataclass(frozen=True)
 class PriceBar:
     time_utc: datetime
+    time_local: datetime  # IG's own label, in the account's time zone (UK); a daily bar's date comes from this
     open_bid: float | None
     open_ask: float | None
     high_bid: float | None
@@ -73,10 +74,13 @@ class PriceBar:
 
     @classmethod
     def from_ig(cls, item: dict) -> "PriceBar":
-        # snapshotTimeUTC is "2026-11-26T00:00:00"; older replies only carry snapshotTime "2026/11/26 00:00:00"
-        raw_time = item.get("snapshotTimeUTC") or item["snapshotTime"].replace("/", "-")
+        # snapshotTime is UK time, "2026/11/26 00:00:00"; snapshotTimeUTC, "2026-11-26T00:00:00", is missing on older replies.
+        # In British summer time a daily bar's UTC stamp falls on the evening before, so dates must come from snapshotTime
+        time_local = datetime.fromisoformat(item["snapshotTime"].replace("/", "-"))
+        time_utc = datetime.fromisoformat(item["snapshotTimeUTC"]) if item.get("snapshotTimeUTC") else time_local
         return cls(
-            time_utc=datetime.fromisoformat(raw_time),
+            time_utc=time_utc,
+            time_local=time_local,
             open_bid=item["openPrice"].get("bid"),
             open_ask=item["openPrice"].get("ask"),
             high_bid=item["highPrice"].get("bid"),
@@ -119,6 +123,55 @@ class PriceHistory:
             remaining_allowance=allowance.get("remainingAllowance"),
             allowance_expiry_seconds=allowance.get("allowanceExpiry"),
         )
+
+
+CASH_TRANSACTION_TYPES = {"DEPO", "WITH"}  # money in and out: not profit or loss
+
+
+@dataclass(frozen=True)
+class Transaction:
+    """One line of IG's transaction history. IG sends amounts as text like "£-12.50" or "£10,000.00"."""
+
+    time_utc: datetime
+    transaction_type: str  # DEAL (a closed trade), DEPO, WITH, or charges and adjustments such as funding
+    instrument_name: str
+    reference: str
+    size: str  # signed £ per point as text, "-" for cash lines
+    open_level: float | None
+    close_level: float | None
+    amount: float  # £, signed
+
+    @classmethod
+    def from_ig(cls, item: dict) -> "Transaction":
+        return cls(
+            time_utc=datetime.fromisoformat(item["dateUtc"]),
+            transaction_type=item.get("transactionType", ""),
+            instrument_name=item.get("instrumentName", ""),
+            reference=item.get("reference", ""),
+            size=item.get("size", "-"),
+            open_level=_level(item.get("openLevel")),
+            close_level=_level(item.get("closeLevel")),
+            amount=parse_money(item.get("profitAndLoss", "0")),
+        )
+
+    @property
+    def is_cash(self) -> bool:
+        return self.transaction_type in CASH_TRANSACTION_TYPES
+
+
+def parse_money(text: str) -> float:
+    # keep digits, the decimal point and a minus sign wherever IG puts it ("£-12.50" or "-£12.50")
+    cleaned = "".join(character for character in text if character.isdigit() or character == ".")
+    if not cleaned:
+        return 0.0
+    return -float(cleaned) if "-" in text else float(cleaned)
+
+
+def _level(text) -> float | None:
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
 
 
 @dataclass(frozen=True)

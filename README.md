@@ -1,28 +1,41 @@
 # the-workbench
 
-An FX spot and options book on IG spread betting, with Claude making position decisions at a few scheduled reviews per day. Claude proposes target positions; a rules-based risk layer and an optional manual approval sit between every proposal and IG. The ledger is the system of record and is reconciled against IG after every action.
+A US 500 daily-funded spread bet book on IG, with Claude making position decisions at one or two scheduled reviews a day. Statistical models do the quantitative work, Claude weighs them against the calendar and context, and a rules-based risk layer has the final say before anything reaches IG.
 
-Everything runs on the IG demo account until a three-month paper-trading period has been judged against a mechanical benchmark.
+Everything runs on the IG demo account until about three months of paper trading has been judged against a mechanical benchmark.
 
 ## Layout
 
 | Path | Purpose |
 | --- | --- |
-| `src/fxdesk/` | The package: IG client, ledger, execution, reconciliation, alerts |
-| `scripts/` | Runnable checks and tools |
-| `sql/` | Postgres schema for Supabase |
-| `tests/` | Tests against a faked IG API |
-| `data/` | Local Parquet store (git-ignored) |
+| `src/fxdesk/functions/` | IG client, market data store, collector and backfills, vol models, check scripts |
+| `src/fxdesk/tests/` | Tests for the package, against a faked IG |
+| `backend/` | FastAPI: the website's only source of numbers (`/docs` lists every endpoint) |
+| `frontend/src/` | Dash website: `site_map.py` lists the pages and their widgets, `widgets/` holds the widgets |
+| `tests/` | Tests for the API and the website |
+| `docs/` | Design documents, e.g. the advanced model spec |
+| `data/` | SQLite files and reports (git-ignored) |
 
-## Setup
+## Running it
 
-```bash
+From the repo root in PowerShell. Commands use `python -m` because Windows Application Control blocks the launchers in `.venv\Scripts`.
+
+```powershell
 uv sync
-cp .env.example .env    # add your own demo credentials
-uv run pytest
+uv run python -m invoke dev-all      # API on :8000, website on http://localhost:8050
+uv run python -m pytest -q           # tests
+uv run python -m invoke --list       # every task
+```
+
+Data jobs (read-only against IG):
+
+```powershell
+uv run python -m fxdesk.functions.collector         # daily, before the US close (15:45 New York time)
+uv run python -m fxdesk.functions.panel_backfill    # weekly, until the panel is complete
+uv run python -m fxdesk.functions.vol_evaluation    # walk-forward vol model report, to data/reports/
 ```
 
 ## Safety
 
-- Live orders need both `IG_ENVIRONMENT=LIVE` and `ALLOW_LIVE_TRADING=true`.
-- Credentials live only in `.env`, which is never committed.
+- Credentials live only in `~/.env`, never in the repo. Live orders need both `IG_ENVIRONMENT=LIVE` and `ALLOW_LIVE_TRADING=true`.
+- The website and API are local only (127.0.0.1) and have no sign-in yet.

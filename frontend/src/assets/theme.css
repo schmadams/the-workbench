@@ -1,0 +1,192 @@
+/*
+The Workbench: a dark trading-desk look. Each page has an accent (--page-colour, from site_map.py) used for the rail
+marker and the header bar. Charts set their own colours in components/charts.py; their panel matches --wb-panel.
+*/
+
+:root {
+    color-scheme: dark;
+    --wb-deep: #070d18;        /* rail */
+    --wb-bg: #0c1424;          /* page */
+    --wb-panel: #121d31;       /* widgets, charts */
+    --wb-panel-raised: #18263f;
+    --wb-border: rgba(255, 255, 255, 0.08);
+    --wb-border-strong: rgba(255, 255, 255, 0.16);
+    --wb-text: #e6edf6;
+    --wb-text-muted: #93a3b8;
+    --wb-text-faint: #64748b;
+    --wb-focus: #5aa9ff;
+    --wb-up: #34c3a0;
+    --wb-down: #ef6f6c;
+    --wb-warning: #e8c547;
+    --wb-font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --wb-radius: 10px;
+    --wb-rail: 60px;
+    --wb-rail-open: 220px;
+
+    /* Dash's own dropdowns read these */
+    --Dash-Fill-Inverse-Strong: var(--wb-panel-raised);
+    --Dash-Fill-Interactive-Strong: var(--wb-focus);
+    --Dash-Fill-Interactive-Weak: rgba(255, 255, 255, 0.04);
+    --Dash-Fill-Primary-Hover: rgba(255, 255, 255, 0.06);
+    --Dash-Fill-Primary-Active: rgba(255, 255, 255, 0.1);
+    --Dash-Stroke-Strong: var(--wb-border-strong);
+    --Dash-Stroke-Weak: var(--wb-border);
+    --Dash-Text-Strong: var(--wb-text);
+    --Dash-Text-Primary: var(--wb-text);
+    --Dash-Text-Weak: var(--wb-text-muted);
+    --Dash-Text-Disabled: var(--wb-text-faint);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: var(--wb-bg);
+    color: var(--wb-text);
+    font-family: var(--wb-font);
+    font-size: 15px;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--wb-focus); }
+:focus-visible { outline: 2px solid var(--wb-focus); outline-offset: 2px; }
+
+/* --- side rail ----------------------------------------------------- */
+
+.wb-sidebar {
+    position: fixed; inset: 0 auto 0 0; z-index: 20;
+    width: var(--wb-rail);
+    display: flex; flex-direction: column;
+    background: var(--wb-deep);
+    border-right: 1px solid var(--wb-border);
+    overflow: hidden;
+    transition: width 160ms ease, box-shadow 160ms ease;
+}
+
+.wb-sidebar:hover, .wb-sidebar:has(:focus-visible) {
+    width: var(--wb-rail-open);
+    box-shadow: 16px 0 40px rgba(0, 0, 0, 0.45);
+    transition-delay: 120ms;
+}
+
+.wb-brand { display: flex; align-items: center; gap: 14px; height: 64px; padding: 0 14px; color: #fff; text-decoration: none; }
+.wb-brand-mark { width: 32px; height: 32px; flex: none; }
+.wb-brand-label { font-weight: 650; font-size: 18px; letter-spacing: 0.01em; }
+
+.wb-nav-items { display: flex; flex-direction: column; padding: 8px 0; flex: 1; }
+
+.wb-nav-item {
+    display: flex; align-items: center; gap: 16px;
+    height: 46px; padding: 0 17px;
+    color: #a9b6c7; text-decoration: none; white-space: nowrap; font-weight: 500;
+    border-left: 3px solid transparent;
+}
+.wb-nav-item:hover { color: #fff; background: rgba(255, 255, 255, 0.05); }
+.wb-nav-item--active {
+    color: #fff;
+    border-left-color: var(--page-colour);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--page-colour) 18%, transparent), transparent);
+}
+.wb-nav-item--active .wb-icon { color: var(--page-colour); }
+
+.wb-icon {
+    flex: none; width: 20px; height: 20px;
+    background-color: currentColor;
+    mask-size: contain; mask-repeat: no-repeat; mask-position: center;
+    -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat; -webkit-mask-position: center;
+}
+
+.wb-nav-label { opacity: 0; transition: opacity 120ms ease; }
+.wb-sidebar:hover .wb-nav-label, .wb-sidebar:has(:focus-visible) .wb-nav-label { opacity: 1; transition-delay: 160ms; }
+
+.wb-env { display: flex; align-items: center; gap: 12px; padding: 16px 12px; white-space: nowrap; color: var(--wb-text-muted); font-size: 13px; }
+.wb-env-badge {
+    flex: none; width: 36px; text-align: center;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.06em;
+    color: var(--wb-warning); border: 1px solid color-mix(in srgb, var(--wb-warning) 55%, transparent); border-radius: 4px; padding: 2px 0;
+}
+
+/* --- page ---------------------------------------------------------- */
+
+.wb-main { margin-left: var(--wb-rail); padding: 28px clamp(20px, 2.4vw, 48px) 64px; }
+.wb-page { max-width: 1800px; margin: 0 auto; }
+
+.wb-page-header { margin-bottom: 20px; padding-left: 16px; border-left: 4px solid var(--page-colour, var(--wb-focus)); }
+.wb-page-title { font-size: 32px; font-weight: 650; line-height: 1.1; margin: 0 0 4px; color: #fff; }
+.wb-page-subtitle { margin: 0; color: var(--wb-text-muted); font-size: 15px; }
+
+/* --- widgets ------------------------------------------------------- */
+
+.wb-widget-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+
+.wb-widget {
+    grid-column: span 6;
+    min-width: 0;
+    background: var(--wb-panel);
+    border: 1px solid var(--wb-border);
+    border-radius: var(--wb-radius);
+    padding: 16px 18px 18px;
+}
+.wb-widget--third { grid-column: span 4; }
+.wb-widget--half { grid-column: span 6; }
+.wb-widget--two-thirds { grid-column: span 8; }
+.wb-widget--full { grid-column: span 12; }
+
+@media (max-width: 1100px) {
+    .wb-widget, .wb-widget--third, .wb-widget--half, .wb-widget--two-thirds { grid-column: span 12; }
+}
+
+.wb-widget-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; min-height: 36px; }
+.wb-widget-title { margin: 0; font-size: 16px; font-weight: 600; color: #fff; }
+.wb-widget-controls { display: flex; gap: 8px; }
+.wb-control { min-width: 96px; font-size: 14px; }
+.wb-widget-body { min-height: 80px; }
+.wb-widget-error { color: var(--wb-down); background: rgba(239, 111, 108, 0.1); border-radius: 6px; padding: 10px 12px; font-size: 14px; }
+.wb-widget-note { color: var(--wb-text-faint); font-size: 13px; margin: 10px 0 0; }
+
+.wb-chart { width: 100%; }
+
+/* --- stats --------------------------------------------------------- */
+
+.wb-stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.wb-stat { background: var(--wb-bg); border: 1px solid var(--wb-border); border-radius: 8px; padding: 12px 14px; }
+.wb-stat-label { color: var(--wb-text-muted); font-size: 13px; font-weight: 500; }
+.wb-stat-value { font-size: 26px; font-weight: 600; line-height: 1.25; color: #fff; }
+.wb-stat-note { color: var(--wb-text-faint); font-size: 13px; }
+
+.wb-up { color: var(--wb-up) !important; }
+.wb-down { color: var(--wb-down) !important; }
+
+/* --- tables -------------------------------------------------------- */
+
+.wb-table-wrap { overflow-x: auto; }
+.wb-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.wb-table th {
+    text-align: left; font-weight: 500; color: var(--wb-text-muted);
+    padding: 8px 10px; border-bottom: 1px solid var(--wb-border-strong); white-space: nowrap;
+}
+.wb-table td { padding: 8px 10px; border-bottom: 1px solid var(--wb-border); white-space: nowrap; }
+.wb-table tr:hover td { background: rgba(255, 255, 255, 0.025); }
+.wb-table .wb-num { text-align: right; }
+.wb-table td.wb-wrap { white-space: normal; min-width: 220px; color: var(--wb-text-muted); }
+.wb-row-muted td { color: var(--wb-text-faint); }
+
+.wb-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(255, 255, 255, 0.06); }
+.wb-pill--ok { color: var(--wb-up); background: rgba(52, 195, 160, 0.12); }
+.wb-pill--partial { color: var(--wb-warning); background: rgba(232, 197, 71, 0.12); }
+.wb-pill--failed { color: var(--wb-down); background: rgba(239, 111, 108, 0.12); }
+
+/* --- empty states -------------------------------------------------- */
+
+.wb-empty { border: 1px dashed var(--wb-border-strong); border-radius: 8px; padding: 22px; text-align: center; }
+.wb-empty-title { font-weight: 600; color: #fff; }
+.wb-empty-text { color: var(--wb-text-muted); font-size: 14px; }
+
+/* --- forecast card ------------------------------------------------- */
+
+.wb-forecast-main { font-size: 44px; font-weight: 650; line-height: 1.1; color: #fff; }
+.wb-forecast-unit { font-size: 18px; color: var(--wb-text-muted); font-weight: 500; margin-left: 4px; }
+.wb-forecast-range { color: var(--wb-text-muted); font-size: 14px; margin-bottom: 14px; }
+.wb-forecast-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

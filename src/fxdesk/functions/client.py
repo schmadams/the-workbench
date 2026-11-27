@@ -12,7 +12,7 @@ import httpx
 import truststore
 
 from fxdesk.functions.config import Settings
-from fxdesk.functions.models import Position, PriceHistory, SentimentReading
+from fxdesk.functions.models import Position, PriceHistory, SentimentReading, Transaction
 from fxdesk.functions.rate_limit import IGRateLimits
 
 IG_TIME_FORMAT = "%Y-%m-%dT%H:%M:%S"
@@ -45,12 +45,14 @@ class IGClient:
         self.rate_limits = rate_limits or IGRateLimits()
         self.session_headers: dict[str, str] = {}
         self.current_account_id: str | None = None
+        self.request_count = 0  # every request sent to IG, logins included, for the run log
 
     # --- session -------------------------------------------------------
 
     def login(self, attempt: int = 1) -> None:
         self.session_headers = {}
         self.rate_limits.non_trading.acquire()
+        self.request_count += 1
         response = self.http.post(
             "/session",
             headers=self._base_headers(version="2"),
@@ -95,15 +97,34 @@ class IGClient:
         return [Position.from_ig(item) for item in payload.get("positions", [])]
 
     def get_price_history(self, epic: str, resolution: str, start: datetime, end: datetime) -> PriceHistory:
-        # counts against IG's weekly historical-data allowance (about 10,000 points), one point per bar
-        params = {"resolution": resolution, "from": start.strftime(IG_TIME_FORMAT), "to": end.strftime(IG_TIME_FORMAT), "pageSize": 0}
-        payload = self._request("GET", f"/prices/{epic}", version="3", params=params)
-        return PriceHistory.from_ig(epic, resolution, payload)
+        return PriceHistory.from_ig(epic, resolution, self.get_price_history_payload(epic, resolution, start, end))
+
+    def get_price_history_payload(self, epic: str, resolution: str, start: datetime, end: datetime) -> dict:
+        # the reply as IG sent it, for the raw layer; counts against the weekly historical-data allowance (about 10,000 points), one per bar
+        return self._request("GET", f"/prices/{epic}", version="3", params=self.price_history_params(resolution, start, end))
+
+    @staticmethod
+    def price_history_params(resolution: str, start: datetime, end: datetime) -> dict:
+        return {"resolution": resolution, "from": start.strftime(IG_TIME_FORMAT), "to": end.strftime(IG_TIME_FORMAT), "pageSize": 0}
+
+    def get_transactions(self, start: datetime, max_pages: int = 10) -> list[Transaction]:
+        """Cash and deal transactions since start, newest first: closed deals with their PnL, deposits, funding and charges."""
+        transactions = []
+        for page_number in range(1, max_pages + 1):
+            params = {"type": "ALL", "from": start.strftime(IG_TIME_FORMAT), "pageSize": 200, "pageNumber": page_number}
+            payload = self._request("GET", "/history/transactions", version="2", params=params)
+            transactions += [Transaction.from_ig(item) for item in payload.get("transactions", [])]
+            page_data = payload.get("metadata", {}).get("pageData", {})
+            if page_number >= page_data.get("totalPages", 1):
+                break
+        return transactions
 
     def get_client_sentiment(self, market_id: str) -> SentimentReading:
+        return SentimentReading.from_ig(self.get_client_sentiment_payload(market_id))
+
+    def get_client_sentiment_payload(self, market_id: str) -> dict:
         # market_id is the instrument's marketId from get_market (not the epic)
-        payload = self._request("GET", f"/clientsentiment/{market_id}", version="1")
-        return SentimentReading.from_ig(payload)
+        return self._request("GET", f"/clientsentiment/{market_id}", version="1")
 
     # --- plumbing ------------------------------------------------------
 
@@ -126,6 +147,7 @@ class IGClient:
 
         limiter = self.rate_limits.trading if trading else self.rate_limits.non_trading
         limiter.acquire()
+        self.request_count += 1
 
         headers = {**self._base_headers(version), **self.session_headers}
         response = self.http.request(method, path, headers=headers, json=json, params=params)

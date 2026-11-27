@@ -19,6 +19,9 @@ IG_BASE_URLS = {
 # .env location: FXDESK_ENV_FILE if set, otherwise ~/.env; a repo .env, if present, overrides it
 ENV_FILES = (os.environ.get("FXDESK_ENV_FILE", str(Path.home() / ".env")), ".env")
 
+# <repo>/data, wherever the command is run from (this file is <repo>/src/fxdesk/functions/config.py)
+REPO_DATA_DIR = Path(__file__).resolve().parents[3] / "data"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ENV_FILES, env_file_encoding="utf-8", extra="ignore")
@@ -37,8 +40,8 @@ class Settings(BaseSettings):
     ig_api_key_live: SecretStr = Field(default=SecretStr(""), validation_alias=AliasChoices("IG_API_KEY_LIVE", "ig_api_fx1"))
     ig_account_id_live: str = ""
 
-    # Ledger: local SQLite for now, Supabase Postgres later
-    database_url: str = "sqlite:///fxdesk_demo.db"
+    # SQLite files live here: the repo's data/ folder locally, the volume's mount path on Railway (DATA_DIR)
+    data_dir: Path = REPO_DATA_DIR
 
     # Pushover
     pushover_app_token: SecretStr = SecretStr("")
@@ -50,6 +53,15 @@ class Settings(BaseSettings):
     @property
     def ig_base_url(self) -> str:
         return IG_BASE_URLS[self.ig_environment]
+
+    # market data is the same whichever account reads it; each environment keeps its own ledger
+    @property
+    def market_db_path(self) -> Path:
+        return self.data_dir / "market.db"
+
+    @property
+    def ledger_db_path(self) -> Path:
+        return self.data_dir / f"ledger_{self.ig_environment.lower()}.db"
 
     # active credentials always match the environment, so live details can't reach the demo API or vice versa
     @property
@@ -82,6 +94,7 @@ class Market:
     name: str
     epic: str
     search_term: str  # what check_markets searches IG for to confirm the epic
+    sentiment_market_id: str  # IG's marketId, which the client sentiment endpoint takes instead of the epic
     tradable: bool  # False: read for data only, never dealt
     expiry: str = "DFB"  # daily funded bet
     currency_code: str = "GBP"
@@ -89,8 +102,8 @@ class Market:
 
 # Both confirmed on demo 27 Nov 2026 (check_markets). US 500: min £0.04/pt, min stop 1 pt, 0.5-0.7 pt spread.
 # VIX: the market exists, but demo returns no quotes and refuses its price history (unauthorised.access.to.equity.exception)
-US500 = Market("US 500", "IX.D.SPTRD.DAILY.IP", search_term="US 500", tradable=True)
-VIX = Market("Volatility Index", "CC.D.VIX.USS.IP", search_term="Volatility Index", tradable=False)
+US500 = Market("US 500", "IX.D.SPTRD.DAILY.IP", search_term="US 500", sentiment_market_id="US500", tradable=True)
+VIX = Market("Volatility Index", "CC.D.VIX.USS.IP", search_term="Volatility Index", sentiment_market_id="VOLIN", tradable=False)
 
 UNIVERSE: tuple[Market, ...] = (US500, VIX)
 

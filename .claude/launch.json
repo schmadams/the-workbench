@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "workbench-api",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "python", "-m", "uvicorn", "backend.main:app", "--port", "8000"],
+      "port": 8000
+    },
+    {
+      "name": "workbench-web",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "python", "frontend/src/app.py"],
+      "port": 8050
+    }
+  ]
+}
